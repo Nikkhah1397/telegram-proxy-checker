@@ -1,0 +1,64 @@
+name: Verify Telegram proxies
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: proxy-verifier
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Collect candidates
+        run: node collect.cjs
+      - name: Install checker at reviewed documentation revision
+        run: go install github.com/yzewe/mtproto-checker/cmd/mtproto-checker@44b3292
+      - name: Test full Telegram handshake, two successful attempts required
+        shell: bash
+        run: |
+          set -euo pipefail
+          : > live.txt
+          if grep -q '[^[:space:]]' candidates.txt; then
+            set +e
+            "$(go env GOPATH)/bin/mtproto-checker" --file candidates.txt --full --pings 3 --attempts 2 --min-successes 2 --timeout 8s --concurrency 16 --sort --alive-only --quiet --save-links live.txt
+            status=$?
+            set -e
+            if [ "$status" = 1 ]; then : > live.txt; elif [ "$status" != 0 ]; then exit "$status"; fi
+          fi
+          python3 publish.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-feed
+          path: verified.json
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-feed
+          path: output
+      - name: Publish only checked result
+        run: |
+          cp output/verified.json verified.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add verified.json
+          git diff --cached --quiet || git commit -m 'Refresh verified proxy feed'
+          git push origin HEAD:main
