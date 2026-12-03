@@ -23,6 +23,6 @@ def main():
     for line in pathlib.Path('live.txt').read_text().splitlines():
         c=canonical(line)
         if c and c in candidates and c not in result:result.append(c)
-    pathlib.Path('verified.json').write_text(json.dumps({'schema':1,'policy':'full-2-of-2','checked_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'links':result},ensure_ascii=False)+'\n')
+    pathlib.Path('verified.json').write_text(json.dumps({'schema':1,'policy':'full-1-of-1','checked_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'links':result},ensure_ascii=False)+'\n')
     print('Verified:',len(result))
 if __name__=='__main__':main()
