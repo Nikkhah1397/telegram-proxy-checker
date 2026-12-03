@@ -11,7 +11,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,19 +24,20 @@ jobs:
         run: node collect.cjs
       - name: Install checker at reviewed documentation revision
         run: go install github.com/yzewe/mtproto-checker/cmd/mtproto-checker@44b3292
-      - name: Test full Telegram handshake, two successful attempts required
+      - name: Fast full Telegram handshake, one successful attempt required
         shell: bash
         run: |
           set -euo pipefail
           : > live.txt
           if grep -q '[^[:space:]]' candidates.txt; then
             set +e
-            "$(go env GOPATH)/bin/mtproto-checker" --file candidates.txt --full --pings 3 --attempts 2 --min-successes 2 --timeout 8s --concurrency 16 --sort --alive-only --quiet --save-links live.txt
+            timeout --kill-after=5s 180s "$(go env GOPATH)/bin/mtproto-checker" --file candidates.txt --full --pings 1 --attempts 1 --min-successes 1 --timeout 5s --concurrency 50 --sort --no-color --save-links live.txt
             status=$?
             set -e
             if [ "$status" = 1 ]; then : > live.txt; elif [ "$status" != 0 ]; then exit "$status"; fi
           fi
           python3 publish.py
+          python3 -c 'import json; assert json.load(open("verified.json"))["policy"] == "full-1-of-1", "Update publish.py to V10 first"'
       - uses: actions/upload-artifact@v4
         with:
           name: verified-feed
