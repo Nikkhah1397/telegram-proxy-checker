@@ -1,4 +1,4 @@
-name: Verify Telegram proxies
+name: Verify Telegram MTProto proxies V23
 on:
   workflow_dispatch:
   schedule:
@@ -20,24 +20,28 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: false
-      - name: Collect candidates
+      - name: Collect current MTProto candidates
         run: node collect.cjs
-      - name: Install checker at reviewed documentation revision
+      - name: Install existing pinned checker
         run: go install github.com/yzewe/mtproto-checker/cmd/mtproto-checker@44b3292
-      - name: Fast full Telegram handshake, one successful attempt required
+      - name: Full Telegram handshake (one successful attempt)
         shell: bash
         run: |
           set -euo pipefail
           : > live.txt
-          if grep -q '[^[:space:]]' candidates.txt; then
-            set +e
-            timeout --kill-after=5s 180s "$(go env GOPATH)/bin/mtproto-checker" --file candidates.txt --full --pings 1 --attempts 1 --min-successes 1 --timeout 5s --concurrency 50 --sort --no-color --save-links live.txt
-            status=$?
-            set -e
-            if [ "$status" = 1 ]; then : > live.txt; elif [ "$status" != 0 ]; then exit "$status"; fi
+          test -s candidates.txt
+          set +e
+          timeout --kill-after=5s 240s "$(go env GOPATH)/bin/mtproto-checker" --file candidates.txt --full --pings 1 --attempts 1 --min-successes 1 --timeout 5s --concurrency 50 --sort --no-color --save-links live.txt
+          status=$?
+          set -e
+          if [ "$status" = 1 ]; then
+            # Existing checker convention: no successful proxy; reject ambiguous partial output.
+            test ! -s live.txt
+          elif [ "$status" != 0 ]; then
+            exit "$status"
           fi
           python3 publish.py
-          python3 -c 'import json; assert json.load(open("verified.json"))["policy"] == "full-1-of-1", "Update publish.py to V10 first"'
+          python3 -c 'import json; from publish import POLICY,canonical; v=json.load(open("verified.json")); assert v["policy"]==POLICY and all(canonical(x)==x for x in v["links"])'
       - uses: actions/upload-artifact@v4
         with:
           name: verified-feed
@@ -61,5 +65,5 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add verified.json
-          git diff --cached --quiet || git commit -m 'Refresh verified proxy feed'
+          git diff --cached --quiet || git commit -m 'Refresh verified MTProto feed V23'
           git push origin HEAD:main
